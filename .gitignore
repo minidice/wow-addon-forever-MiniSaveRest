@@ -1,0 +1,20 @@
+# Lua backup files
+*.lua.bak
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*~
+
+# Local reference and release artifacts
+Docs/
+Images/
+Releases/
+
+# Tool state
+.omc/
+
+# OS files
+.DS_Store
+Thumbs.db
