@@ -43,6 +43,11 @@ local function NewObject(kind)
     SetPoint = function(self, ...) self._point = { ... } end,
     GetFont = function() return "Fonts\\FRIZQT__.TTF", 10, "" end,
     GetText = function(self) return self._text end,
+    -- 6 px per character (UTF-8 aware)
+    GetStringWidth = function(self)
+      local _, n = (self._text or ""):gsub("[^\128-\191]", "")
+      return n * 6
+    end,
     SetText = function(self, t) self._text = t end,
     SetValue = function(self, v)
       self._value = v
@@ -413,7 +418,25 @@ ns.db.bar.ticks = 10
 -- bar text cases
 ns.db.bar.width = 150
 ns.UI.ApplySize()
-check("narrow text", MiniSaveRestBar.text._text == "Lv20 80.3% · 휴식 45%")
+check("narrow bar keeps the percentages", MiniSaveRestBar.text._text == "80.3% · 휴식 45%")
+
+-- middle width: level dropped first; the form stays while XP grows or rested XP goes away
+ns.db.bar.width = 200
+ns.UI.ApplySize()
+check("level dropped first", MiniSaveRestBar.text._text == "18623 / 23200 (80.3%) · 휴식 45%")
+player.xp = 100
+Fire("PLAYER_XP_UPDATE")
+check("same form with fewer digits", MiniSaveRestBar.text._text == "100 / 23200 (0.4%) · 휴식 45%")
+player.rest = nil
+Fire("UPDATE_EXHAUSTION")
+check("same form without rested XP", MiniSaveRestBar.text._text == "100 / 23200 (0.4%)")
+player.xp, player.rest = 18623, 10440
+Fire("UPDATE_EXHAUSTION")
+
+-- very narrow: the rested label goes before the rested value
+ns.db.bar.width = 100
+ns.UI.ApplySize()
+check("rested label dropped before the value", MiniSaveRestBar.text._text == "80.3% (+45%)")
 ns.db.bar.width = 250
 player.rest = nil
 Fire("UPDATE_EXHAUSTION")

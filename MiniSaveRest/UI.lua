@@ -31,20 +31,21 @@ local BOTTOM_INSET = 12
 local MAX_CONTENT_HEIGHT = 420
 
 -- Column layout inside a row: x offset and width.
+-- The XP column fits the longest level-59 value, e.g. "209799/209800 (100.0%)".
 local COL = {
   name = { 6, 140 },
   level = { 150, 30 },
   state = { 184, 64 },
   gauge = { 252, 110 },
-  xp = { 368, 128 },
-  rest = { 500, 46 },
-  full = { 556, 146 },
-  gold = { 706, 112 },
-  button = { 822, 18 },
+  xp = { 368, 165 },
+  rest = { 537, 46 },
+  full = { 593, 146 },
+  gold = { 743, 112 },
+  button = { 859, 18 },
 }
 -- The mouse-over preview has no "full in" column and no hide buttons: gold moves left.
 local PEEK_GOLD_X = COL.full[1]
-local CONTENT_WIDTH = { full = 842, peek = PEEK_GOLD_X + COL.gold[2] + 4 }
+local CONTENT_WIDTH = { full = COL.button[1] + COL.button[2] + 2, peek = PEEK_GOLD_X + COL.gold[2] + 4 }
 local SIDE = 38 -- left inset + scrollbar space
 
 local bar, popup, content, toggle, minimapButton
@@ -148,7 +149,7 @@ local function LayoutTicks(g, width)
     t.light:ClearAllPoints()
     Set(t.light, "TOPLEFT", g, "TOPLEFT", x, 0)
     Set(t.light, "BOTTOMLEFT", g, "BOTTOMLEFT", x, 0)
-    t.light:SetColorTexture(0.80, 0.80, 0.80, major and 0.75 or 0.50)
+    t.light:SetColorTexture(0.80, 0.80, 0.80, major and 0.50 or 0.30)
     t.dark:ClearAllPoints()
     Set(t.dark, "TOPLEFT", t.light, "TOPRIGHT", 0, 0)
     Set(t.dark, "BOTTOMLEFT", t.light, "BOTTOMRIGHT", 0, 0)
@@ -267,7 +268,9 @@ function UI.ApplySize()
   if not bar then return end
   local w, h = ns.db.bar.width, ns.db.bar.height
   bar:SetSize(w, h)
-  SetFontSize(bar.text, math.max(8, math.min(16, math.floor(h * 0.55))))
+  local size = math.max(8, math.min(16, math.floor(h * 0.55)))
+  SetFontSize(bar.text, size)
+  SetFontSize(bar.measure, size)
   LayoutTicks(bar.gauge, w - 2)
   if UI.ready then UI.UpdateBar() end -- text depends on the width
 end
@@ -277,20 +280,52 @@ function UI.ResetPosition()
   if bar then PlaceBar() end
 end
 
+-- 7461 -> "7.5k", 123200 -> "123.2k"
+local function ShortNumber(n)
+  if n >= 1000 then return string.format("%.1fk", n / 1000) end
+  return tostring(math.floor(n))
+end
+
+-- Bar text from the most to the least detailed. Parts are dropped in order of importance
+-- (least important first): level, then exact XP values, then the "Rested" label.
+-- restPct = nil leaves the rested part out.
+local function BarVariants(level, xp, maxXP, xpPct, restPct)
+  local rest = restPct and string.format(" · %s %.0f%%", L.restedShort, restPct) or ""
+  local restShort = restPct and string.format(" (+%.0f%%)", restPct) or ""
+  local pct = string.format("%.1f%%", xpPct)
+  return {
+    string.format("Lv%d · %d / %d (%s)", level, xp, maxXP, pct) .. rest,
+    string.format("%d / %d (%s)", xp, maxXP, pct) .. rest,
+    string.format("%s / %s (%s)", ShortNumber(xp), ShortNumber(maxXP), pct) .. rest,
+    pct .. rest,
+    pct .. restShort,
+    pct,
+  }
+end
+
+local function TextWidth(text)
+  bar.measure:SetText(text)
+  return bar.measure:GetStringWidth() or 0
+end
+
+-- Picks the most detailed form whose LONGEST possible text at this level fits the bar
+-- (full XP, 100.0%, rested at its cap). The form therefore stays the same while XP grows
+-- or rested XP comes and goes, and only changes on level-up or when the bar is resized.
+local function PickVariant(v)
+  local available = ns.db.bar.width - 8
+  local worst = BarVariants(v.level, v.maxXP, v.maxXP, 100, v.cap / v.maxXP * 100)
+  for i = 1, #worst - 1 do
+    if TextWidth(worst[i]) <= available then return i end
+  end
+  return #worst
+end
+
 -- Bar text: "Lv20 · 18623 / 23200 (80.3%) · Rested 45%" (the rested part only when there is rested XP).
 function UI.BarText(v)
   if v.isMax then return "" end
   if v.noData then return string.format("Lv%d", v.level) end
-  local text
-  if ns.db.bar.width < 200 then
-    text = string.format("Lv%d %.1f%%", v.level, v.xpPct) -- narrow bar: no raw XP values
-  else
-    text = string.format("Lv%d · %d / %d (%.1f%%)", v.level, v.xp, v.maxXP, v.xpPct)
-  end
-  if v.restXP > 0 then
-    text = text .. string.format(" · %s %.0f%%", L.restedShort, v.restPct)
-  end
-  return text
+  local index = PickVariant(v)
+  return BarVariants(v.level, v.xp, v.maxXP, v.xpPct, v.restXP > 0 and v.restPct or nil)[index]
 end
 
 function UI.UpdateBar()
@@ -333,6 +368,10 @@ local function CreateBar()
   bar.text = NewText(bar.textLayer, "OVERLAY", "GameFontHighlightSmall", "CENTER")
   bar.text:SetPoint("LEFT", 2, 0)
   bar.text:SetPoint("RIGHT", -2, 0)
+  -- invisible copy of the text used to measure how wide a candidate text would be
+  bar.measure = NewText(bar.textLayer, "OVERLAY", "GameFontHighlightSmall", "LEFT")
+  bar.measure:SetPoint("LEFT", bar, "LEFT", 0, 0)
+  bar.measure:SetAlpha(0)
 
   bar:SetScript("OnDragStart", function(self)
     self.dragging = true
