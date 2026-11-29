@@ -1,5 +1,7 @@
 # MiniSaveRest (미니 휴식 경험치)
 
+![MiniSaveRest: XP bar, character list and character details](screenshots/list.png)
+
 **WoW Forever 전용** 경험치 바 애드온입니다. 지금 캐릭터의 경험치와 휴식 경험치를 작은 바로 보여 주고, 계정의 모든 캐릭터의 경험치·휴식 경험치·골드를 한 창에서 볼 수 있습니다. 접속하지 않은 캐릭터의 휴식 경험치는 캐릭터마다 다른 유산 **"충분한 휴식"** 등급까지 반영해 자동으로 계산합니다.
 
 [English below](#english)
@@ -11,11 +13,15 @@
   - 표시 예: `Lv20 · 18623 / 23200 (80.3%) · 휴식 45%`. 휴식 부분은 휴식 경험치가 있을 때만 붙습니다.
   - 휴식 경험치 구간을 옅은 파란색으로 겹쳐 그립니다. 10% 또는 5% 단위 구분선을 넣을 수 있습니다.
   - 최대 레벨(60)이면 빈 게이지만 보입니다.
+
+  ![경험치 바](screenshots/bar.png)
 - **캐릭터 목록**
   - 서버 종류(일반/전쟁/역할/하드코어)별로 묶어 보여 줍니다. 지금 서버가 맨 위입니다.
   - 열: 이름(직업 색), 레벨, 상태(휴식/일반/최대 레벨), 경험치 게이지와 값, 휴식 %, 휴식 최대치까지 남은 시간과 날짜(최대면 `Max`), 골드(금·은·동 아이콘)
   - **X** 버튼을 누르면 그 캐릭터를 "숨긴 캐릭터"로 옮깁니다. 숨긴 캐릭터 목록은 열 때마다 접혀 있고, 거기서 X를 누르면 다시 위로 돌아옵니다.
   - 캐릭터 줄에 마우스를 올리면 상세 정보가 나옵니다(휴식 최대치, 로그아웃 장소, 유산 등급, 마지막 접속).
+
+  <img src="screenshots/tooltip.png" alt="캐릭터 상세 정보" width="290">
 - **미니맵 버튼**
   - 클릭: 목록 열기/닫기
   - 우클릭: 옵션
@@ -84,6 +90,10 @@ An XP bar addon **for WoW Forever**. It shows your character's experience and re
 - **Character list:** grouped by realm type, current one first. Name in class colour, level, state, XP gauge and values, rested %, time and date until rested is full (`Max` when full), gold with coin icons. **X** moves a character to the collapsed "Hidden characters" section; X there brings it back. Hover a row for details.
 - **Minimap button:** click toggles the list, right-click opens options, drag moves it around the minimap. Also available from the addon compartment.
 - **Mouse-over preview** (optional, off by default): hovering the bar or the minimap button shows a compact list (no X buttons, hidden characters or time column) with the current character's details beside it while it is below max level. Click to turn it into the full list.
+
+![XP bar](screenshots/bar.png)
+
+<img src="screenshots/tooltip.png" alt="Character details" width="290">
 
 ### Rested XP estimate
 
