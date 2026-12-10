@@ -23,7 +23,7 @@
   ![경험치 바](screenshots/bar.png)
 - **캐릭터 목록**
   - 서버 종류(일반/전쟁/역할/하드코어)별로 묶어 보여 줍니다. 지금 서버가 맨 위입니다.
-  - 열: 이름(직업 색), 레벨, 상태(휴식/일반/최대 레벨), 경험치 게이지와 값, 휴식 %, 휴식 최대치까지 남은 시간과 날짜(최대면 `Max`), 골드(금·은·동 아이콘)
+  - 열: 진영 아이콘(얼라이언스/호드)과 이름(직업 색), 레벨, 상태(휴식/일반/최대 레벨), 경험치 게이지와 값, 휴식 %, 휴식 최대치까지 남은 시간과 날짜(최대면 `Max`), 골드(금·은·동 아이콘)
   - **X** 버튼을 누르면 그 캐릭터를 "숨긴 캐릭터"로 옮깁니다. 숨긴 캐릭터 목록은 열 때마다 접혀 있고, 거기서 X를 누르면 다시 위로 돌아옵니다.
   - 캐릭터 줄에 마우스를 올리면 상세 정보가 나옵니다(휴식 최대치, 로그아웃 장소, 유산 등급, 마지막 접속).
 
@@ -95,7 +95,7 @@ An XP bar addon **for WoW Forever**. It shows your character's experience and re
 - **XP bar:** cast-bar sized, drag to move, click to open the character list. Shows `Lv20 · 18623 / 23200 (80.3%) · Rested 45%` (the rested part only when there is rested XP), a rested overlay, and optional subtle 10% / 5% dividers. Empty at max level (60).
   - On a narrow bar the text shortens in order of importance, so XP % and rested % stay visible the longest: `18623 / 23200 (80.3%) · Rested 45%` (level dropped) → `18.6k / 23.2k (80.3%) · Rested 45%` → `80.3% · Rested 45%` → `80.3% (+45%)`.
   - The form stays the same within a level, so the text does not jump around as XP grows or rested XP comes and goes. It is re-chosen on level-up or when you resize the bar.
-- **Character list:** grouped by realm type, current one first. Name in class colour, level, state, XP gauge and values, rested %, time and date until rested is full (`Max` when full), gold with coin icons. **X** moves a character to the collapsed "Hidden characters" section; X there brings it back. Hover a row for details.
+- **Character list:** grouped by realm type, current one first. Alliance/Horde icon and name in class colour, level, state, XP gauge and values, rested %, time and date until rested is full (`Max` when full), gold with coin icons. **X** moves a character to the collapsed "Hidden characters" section; X there brings it back. Hover a row for details.
 - **Minimap button:** click toggles the list, right-click opens options, drag moves it around the minimap. Also available from the addon compartment.
 - **Mouse-over preview** (optional, off by default): hovering the bar or the minimap button shows a compact list (no X buttons, hidden characters or time column) with the current character's details beside it while it is below max level. Click to turn it into the full list.
 

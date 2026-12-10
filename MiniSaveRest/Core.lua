@@ -292,6 +292,8 @@ function Core.Snapshot(levelOverride)
   if not c then return end
   local _, classFile = UnitClass("player")
   c.class = classFile or c.class
+  local faction = UnitFactionGroup and UnitFactionGroup("player")
+  if faction == "Alliance" or faction == "Horde" then c.faction = faction end
   local level = levelOverride or UnitLevel("player")
   if level and level > 0 then c.level = level end
   -- XP values read as 0 while the client is loading or logging out: keep the last good ones

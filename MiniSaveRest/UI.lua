@@ -20,6 +20,13 @@ local DEFAULT_POINT = { "CENTER", "CENTER", 0, -180 }
 local DEFAULT_POPUP_POINT = { "TOP", "TOP", 0, -120 }
 local MAX_TEXT = "Max"
 
+-- Faction banners (the same icons other Forever addons use)
+local FACTION_ICON = {
+  Alliance = "Interface\\Icons\\INV_BannerPVP_02",
+  Horde = "Interface\\Icons\\INV_BannerPVP_01",
+}
+local FACTION_ICON_SIZE = 14
+
 local GOLD_ICON = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t"
 local SILVER_ICON = "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t"
 local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
@@ -229,7 +236,9 @@ local function ShowCharTooltip(owner, c, anchor)
     GameTooltip:AddDoubleLine(left, right, label[1], label[2], label[3], 1, 1, 1)
   end
   GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
-  GameTooltip:AddLine(c.name or "?", ClassColor(c.class))
+  local icon = FACTION_ICON[c.faction]
+  local title = icon and string.format("|T%s:0:0:0:0:64:64:5:59:5:59|t %s", icon, c.name or "?") or (c.name or "?")
+  GameTooltip:AddLine(title, ClassColor(c.class))
   if v.isMax then
     GameTooltip:AddLine(L.maxLevel, COLOR_DIM[1], COLOR_DIM[2], COLOR_DIM[3])
   elseif not v.noData then
@@ -541,7 +550,14 @@ local function CreateRow()
   row.current:SetAllPoints()
   row.current:SetColorTexture(1, 0.82, 0, 0.08)
 
-  row.name = ColumnText(row, "name", "LEFT")
+  -- faction banner, then the name next to it (names stay aligned when the faction is unknown)
+  row.faction = row:CreateTexture(nil, "ARTWORK")
+  row.faction:SetSize(FACTION_ICON_SIZE, FACTION_ICON_SIZE)
+  row.faction:SetPoint("LEFT", row, "LEFT", COL.name[1], 0)
+  row.faction:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  row.name = NewText(row, "OVERLAY", "GameFontHighlightSmall", "LEFT")
+  row.name:SetPoint("LEFT", row, "LEFT", COL.name[1] + FACTION_ICON_SIZE + 4, 0)
+  row.name:SetWidth(COL.name[2] - FACTION_ICON_SIZE - 4)
   row.level = ColumnText(row, "level", "CENTER")
   row.state = ColumnText(row, "state", "CENTER")
   row.xpText = ColumnText(row, "xp", "LEFT")
@@ -591,6 +607,9 @@ local function FillRow(row, c, isHidden)
 
   row.name:SetText(c.name or "?")
   row.name:SetTextColor(ClassColor(c.class))
+  local factionIcon = FACTION_ICON[c.faction]
+  if factionIcon then row.faction:SetTexture(factionIcon) end
+  row.faction:SetShown(factionIcon ~= nil) -- unknown until the character logs in once
   row.level:SetText(v.level)
   row.gold:SetText(MoneyText(c.money))
   FillGauge(row.gauge, v)

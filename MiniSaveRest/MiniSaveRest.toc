@@ -4,7 +4,7 @@
 ## Notes: XP bar with every character's rested XP (offline estimate with the Well Rested legacy rank) for WoW Forever.
 ## Notes-koKR: 모든 캐릭터의 경험치/휴식 경험치/골드 (접속하지 않은 캐릭터는 유산 '충분한 휴식' 등급까지 반영해 자동 계산). /msr
 ## Author: minidice
-## Version: 1.0.1
+## Version: 1.0.2
 ## IconTexture: Interface\Icons\Spell_Nature_Sleep
 ## SavedVariables: MiniSaveRestDB
 ## AddonCompartmentFunc: MiniSaveRest_OnAddonCompartmentClick

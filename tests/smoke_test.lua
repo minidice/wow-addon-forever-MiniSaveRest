@@ -55,6 +55,7 @@ local function NewObject(kind)
     end,
     SetMinMaxValues = function(self, a, b) self._min, self._max = a, b end,
     SetChecked = function(self, v) self._checked = v end,
+    SetTexture = function(self, t) self._texture = t end,
     SetBackdropColor = function(self, r, g, b, a) self._bgAlpha = a end,
     EnableMouse = function(self, v) self._mouse = v end,
     GetChecked = function(self) return self._checked end,
@@ -117,6 +118,7 @@ C_GameRules = { IsGameRuleActive = function(rule) return rule == 3 end } -- PvP 
 function UnitName() return "추적자", "의문" end
 UnitNameUnmodified = UnitName
 function UnitClass() return "사냥꾼", "HUNTER" end
+function UnitFactionGroup() return "Horde", "호드" end
 local player = { level = 20, xp = 18623, maxXP = 23200, rest = 10440, resting = true, money = 1940 }
 function UnitLevel() return player.level end
 function UnitXP() return player.xp end
@@ -284,7 +286,15 @@ local function RowFor(name)
     if c and c.name == name and f:IsShown() then return f end
   end
 end
+check("faction saved on login", me.faction == "Horde")
+local myRow = RowFor("추적자 의문")
+check("faction icon before the name", myRow and myRow.faction:IsShown()
+  and myRow.faction._texture == "Interface\\Icons\\INV_BannerPVP_01")
 local brokenRow = RowFor("용사")
+check("no icon until the character logs in", brokenRow and not brokenRow.faction:IsShown())
+ns.db.chars.Hardcore["마도사 의문"].faction = "Alliance"
+ns.UI.RefreshPopup()
+check("alliance icon", RowFor("마도사 의문").faction._texture == "Interface\\Icons\\INV_BannerPVP_02")
 check("no-data row says normal, not max level", brokenRow and brokenRow.state._text == "일반")
 local mageRow = RowFor("마도사 의문")
 check("full column shows time and date", mageRow and mageRow.full._text:find("%(%d%d/%d%d %d%d:%d%d%)") ~= nil)
@@ -357,7 +367,8 @@ local anyRow = RowFor("추적자 의문")
 check("preview row has no X and no full column", anyRow and not anyRow.button:IsShown() and not anyRow.full:IsShown())
 check("preview leaves hidden characters out", RowFor("마도사 의문") == nil)
 check("preview shows the current character beside it", GameTooltip:IsShown()
-  and GameTooltip._owner == MiniSaveRestPopup and GameTooltip._lines[1] == "추적자 의문"
+  and GameTooltip._owner == MiniSaveRestPopup
+  and GameTooltip._lines[1] == "|TInterface\\Icons\\INV_BannerPVP_01:0:0:0:0:64:64:5:59:5:59|t 추적자 의문"
   and GameTooltip._point[1] == "TOPLEFT" and GameTooltip._point[3] == "TOPRIGHT")
 MiniSaveRestBar._scripts.OnLeave(MiniSaveRestBar)
 check("leaving hides preview", not MiniSaveRestPopup:IsShown())
