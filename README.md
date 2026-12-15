@@ -24,8 +24,9 @@
 - **캐릭터 목록**
   - 서버 종류(일반/전쟁/역할/하드코어)별로 묶어 보여 줍니다. 지금 서버가 맨 위입니다.
   - 열: 진영 아이콘(얼라이언스/호드)과 이름(직업 색), 레벨, 상태(휴식/일반/최대 레벨), 경험치 게이지와 값, 휴식 %, 휴식 최대치까지 남은 시간과 날짜(최대면 `Max`), 골드(금·은·동 아이콘)
+  - 전문기술 쿨타임이 있는 캐릭터가 목록에 있으면 골드 왼쪽에 전문기술 칸이 생깁니다([아래 설명](#전문기술-쿨타임)).
   - **X** 버튼을 누르면 그 캐릭터를 "숨긴 캐릭터"로 옮깁니다. 숨긴 캐릭터 목록은 열 때마다 접혀 있고, 거기서 X를 누르면 다시 위로 돌아옵니다.
-  - 캐릭터 줄에 마우스를 올리면 상세 정보가 나옵니다(휴식 최대치, 로그아웃 장소, 유산 등급, 마지막 접속).
+  - 캐릭터 줄에 마우스를 올리면 상세 정보가 나옵니다(휴식 최대치, 로그아웃 장소, 유산 등급, 전문기술 쿨타임, 마지막 접속).
 
   <img src="screenshots/tooltip.png" alt="캐릭터 상세 정보" width="290">
 - **미니맵 버튼**
@@ -53,6 +54,19 @@
 - 접속 중인 캐릭터는 게임이 알려 주는 실제 값을 씁니다.
 - 애드온 설치 후 **각 캐릭터로 한 번씩 접속해야** 목록에 나타납니다.
 
+## 전문기술 쿨타임
+
+| 아이콘 | 대상 |
+|--------|------|
+| 아케이나이트 주괴 | 연금술 변환(아케이나이트, 군단석, 정수). 쿨타임 하나를 공유하므로 아이콘도 하나입니다. |
+| 달빛 옷감 | 달빛 옷감 |
+| 소금 정제기 | 가방이나 은행에 있는 소금 정제기 |
+
+- 쿨타임 중이면 흐린 아이콘과 남은 시간(`1일 14시간`, `5시간`, 2시간 미만이면 `1시간 20분`, `40분`), 사용할 수 있으면 밝은 아이콘만 보입니다.
+- 캐릭터 줄에 마우스를 올리면 정확한 남은 시간과 끝나는 시각이 나옵니다.
+- 각 캐릭터로 한 번 접속하면 표시되고, 접속하지 않은 동안에도 남은 시간이 줄어듭니다.
+- 쿨타임이 짧은 변환(철→금, 미스릴→진은, 자연의 불꽃)은 표시하지 않습니다.
+
 ## 설치
 
 1. [Releases](https://github.com/minidice/wow-addon-forever-MiniSaveRest/releases)에서 `MiniSaveRest-x.y.z.zip`을 받습니다.
@@ -67,6 +81,7 @@
 | `/msr list` | 캐릭터 목록 열기/닫기 |
 | `/msr reset` | 경험치 바 위치 초기화 |
 | `/msr legacy` | 유산 계통도 내용을 채팅창에 출력 (문제 확인용) |
+| `/msr cd` | 전문기술 쿨타임을 읽은 값을 채팅창에 출력 (문제 확인용) |
 
 ## 옵션
 
@@ -96,6 +111,7 @@ An XP bar addon **for WoW Forever**. It shows your character's experience and re
   - On a narrow bar the text shortens in order of importance, so XP % and rested % stay visible the longest: `18623 / 23200 (80.3%) · Rested 45%` (level dropped) → `18.6k / 23.2k (80.3%) · Rested 45%` → `80.3% · Rested 45%` → `80.3% (+45%)`.
   - The form stays the same within a level, so the text does not jump around as XP grows or rested XP comes and goes. It is re-chosen on level-up or when you resize the bar.
 - **Character list:** grouped by realm type, current one first. Alliance/Horde icon and name in class colour, level, state, XP gauge and values, rested %, time and date until rested is full (`Max` when full), gold with coin icons. **X** moves a character to the collapsed "Hidden characters" section; X there brings it back. Hover a row for details.
+- **Profession cooldowns:** characters with transmutes (Arcanite, Legionite, essences; they share one cooldown), Mooncloth or a Salt Shaker get a small icon left of the gold. Grey with the time left (`1d 14h`, `5h`, below two hours `1h 20m`, `40m`) while cooling down, in colour when ready; hover the row for the exact time. Time keeps running for offline characters. The column only appears when a listed character has one. Transmutes with a short cooldown (gold, truesilver, elemental fire) are left out.
 - **Minimap button:** click toggles the list, right-click opens options, drag moves it around the minimap. Also available from the addon compartment.
 - **Mouse-over preview** (optional, off by default): hovering the bar or the minimap button shows a compact list (no X buttons, hidden characters or time column) with the current character's details beside it while it is below max level. Click to turn it into the full list.
 
@@ -113,7 +129,7 @@ Download `MiniSaveRest-x.y.z.zip` from [Releases](https://github.com/minidice/wo
 
 ### Commands
 
-`/msr` options · `/msr list` toggle the list · `/msr reset` reset the bar position · `/msr legacy` print the legacy tree (troubleshooting)
+`/msr` options · `/msr list` toggle the list · `/msr reset` reset the bar position · `/msr legacy` print the legacy tree (troubleshooting) · `/msr cd` print the cooldown readings (troubleshooting)
 
 ### Options
 

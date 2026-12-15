@@ -327,6 +327,41 @@ function Core.UpdateRank()
   end
 end
 
+-- Reads the profession cooldowns; keeps the saved ones that cannot be read right now.
+-- settled = false: spells may not have arrived yet (see Cooldowns.Update).
+function Core.UpdateCooldowns(settled)
+  if not ns.db or not Core.inWorld then return end
+  local c = PlayerEntry()
+  if c and ns.Cooldowns.Update(c, settled) and ns.OnDataChanged then ns.OnDataChanged() end
+end
+
+local settled = false -- true once the data after a loading screen has arrived
+local worldEntries = 0
+local cooldownReadPending = false
+
+-- Several casts in a row are read once. The cooldown starts a moment after the cast.
+local function ScheduleCooldownRead()
+  if cooldownReadPending then return end
+  cooldownReadPending = true
+  C_Timer.After(0.5, function()
+    cooldownReadPending = false
+    Core.UpdateCooldowns(settled)
+  end)
+end
+
+-- After every loading screen: read now without trusting gaps, then properly a little later.
+local function ReadCooldownsAfterLoading()
+  settled = false
+  worldEntries = worldEntries + 1
+  local entry = worldEntries
+  Core.UpdateCooldowns(false)
+  C_Timer.After(5, function()
+    if entry ~= worldEntries or not Core.inWorld then return end -- another loading screen came
+    settled = true
+    Core.UpdateCooldowns(true)
+  end)
+end
+
 -- ---------------------------------------------------------------------------
 -- Views for the UI
 -- ---------------------------------------------------------------------------
@@ -437,6 +472,8 @@ frame:SetScript("OnEvent", function(self, event, arg1)
     self:RegisterEvent("PLAYER_LEVEL_UP")
     self:RegisterEvent("PLAYER_MONEY")
     self:RegisterEvent("PLAYER_LOGOUT")
+    self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player") -- crafting and item use
+    self:RegisterEvent("PLAYER_REGEN_ENABLED") -- cooldowns can be unreadable in combat
     pcall(self.RegisterEvent, self, "TRAIT_CONFIG_UPDATED")
     pcall(self.RegisterEvent, self, "TRAIT_CONFIG_LIST_UPDATED")
     return
@@ -444,6 +481,11 @@ frame:SetScript("OnEvent", function(self, event, arg1)
 
   if event == "PLAYER_LOGOUT" then
     Core.MarkLogout()
+    return
+  end
+
+  if event == "UNIT_SPELLCAST_SUCCEEDED" or event == "PLAYER_REGEN_ENABLED" then
+    ScheduleCooldownRead()
     return
   end
 
@@ -468,6 +510,7 @@ frame:SetScript("OnEvent", function(self, event, arg1)
       or event == "TRAIT_CONFIG_LIST_UPDATED" then
     Core.UpdateRank()
   end
+  if event == "PLAYER_ENTERING_WORLD" then ReadCooldownsAfterLoading() end
 
   Core.Snapshot()
 
@@ -477,6 +520,7 @@ frame:SetScript("OnEvent", function(self, event, arg1)
     for _, delay in ipairs({ 5, 30 }) do
       C_Timer.After(delay, function()
         Core.UpdateRank()
+        Core.UpdateCooldowns(settled)
         Core.Snapshot()
       end)
     end

@@ -14,6 +14,7 @@ local function NewObject(kind)
     SetScript = function(self, name, fn) self._scripts[name] = fn end,
     GetScript = function(self, name) return self._scripts[name] end,
     RegisterEvent = function(self, e) self._events[e] = true; eventFrames[self] = true end,
+    RegisterUnitEvent = function(self, e) self._events[e] = true; eventFrames[self] = true end,
     UnregisterEvent = function(self, e) self._events[e] = nil end,
     Show = function(self)
       if not self._shown then
@@ -56,6 +57,7 @@ local function NewObject(kind)
     SetMinMaxValues = function(self, a, b) self._min, self._max = a, b end,
     SetChecked = function(self, v) self._checked = v end,
     SetTexture = function(self, t) self._texture = t end,
+    SetDesaturated = function(self, v) self._grey = v end,
     SetBackdropColor = function(self, r, g, b, a) self._bgAlpha = a end,
     EnableMouse = function(self, v) self._mouse = v end,
     GetChecked = function(self) return self._checked end,
@@ -168,7 +170,7 @@ end
 -- Load addon
 -- ---------------------------------------------------------------------------
 local ns = {}
-for _, file in ipairs({ "Locale.lua", "Rest.lua", "Core.lua", "UI.lua", "Options.lua" }) do
+for _, file in ipairs({ "Locale.lua", "Rest.lua", "Cooldowns.lua", "Core.lua", "UI.lua", "Options.lua" }) do
   local chunk = assert(loadfile(ADDON .. "/" .. file))
   chunk(ADDON, ns)
 end
@@ -514,6 +516,284 @@ print = function(s) printed[#printed + 1] = s end
 SlashCmdList.MINISAVEREST("legacy")
 print = realPrint
 check("legacy dump printed", #printed == 3 and printed[3]:find("rank = 3", 1, true) ~= nil)
+
+-- cooldown probe (/msr cd)
+local function Probe()
+  local out = {}
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(SlashCmdList.MINISAVEREST, "cd")
+  print = realPrint
+  if not ok then print(err) end
+  return ok, out
+end
+local function LineWith(out, text)
+  for _, line in ipairs(out) do
+    if line:find(text, 1, true) then return line end
+  end
+  return ""
+end
+local function Has(line, text) return line:find(text, 1, true) ~= nil end
+
+check("probe survives missing game functions", (Probe()))
+
+local SECRET = setmetatable({}, {
+  __lt = function() error("secret compared") end,
+  __sub = function() error("secret arithmetic") end,
+})
+function issecretvalue(v) return v == SECRET end
+function IsPlayerSpell(id) return id == 18560 end
+C_Spell.GetSpellCooldown = function(id)
+  if id == 17187 then return { startTime = now - 3600, duration = 47 * 3600, isEnabled = true } end
+  if id == 18560 then return { startTime = 0, duration = 0, isEnabled = true } end
+  if id == 1317279 then return { startTime = SECRET, duration = SECRET, isEnabled = true } end
+  if id == 17559 then error("boom") end
+  return nil
+end
+C_TradeSkillUI = {
+  GetRecipeInfo = function(id) return { learned = id == 17187 } end,
+  GetRecipeCooldown = function(id) if id == 17187 then return 46 * 3600 end end,
+}
+C_Container = { GetItemCooldown = function() return now - 60, 120 * 60, 1 end }
+C_Item = { GetItemCount = function(_, bank) return bank and 1 or 0 end }
+
+local ok, out = Probe()
+check("probe runs", ok)
+check("probe covers 14 recipes, the shaker and a header", #out == 16)
+local arcanite = LineWith(out, "17187")
+check("probe: remaining time and end", Has(arcanite, "spell=46h00m")
+  and Has(arcanite, date("%m/%d %H:%M", now + 46 * 3600)))
+check("probe: recipe API and learned", Has(arcanite, "recipe=46h00m") and Has(arcanite, "learned=yes"))
+local mooncloth = LineWith(out, "18560")
+check("probe: no cooldown, known by spell", Has(mooncloth, "spell=no-cd") and Has(mooncloth, "known=yes")
+  and Has(mooncloth, "learned=no") and Has(mooncloth, "recipe=nil"))
+check("probe: secret values are not touched", Has(LineWith(out, "1317279"), "spell=secret"))
+check("probe: API error is reported", Has(LineWith(out, "17559"), "spell=error(") and Has(LineWith(out, "17559"), "boom"))
+local shakerLine = LineWith(out, "15846")
+check("probe: shaker", Has(shakerLine, "item=1h59m") and Has(shakerLine, "bags=0") and Has(shakerLine, "bags+bank=1"))
+
+-- a cooldown older than the PC's uptime: the client's start time wraps around 2^32 ms
+check("wrapped start time", math.abs(
+  ns.Cooldowns.Remaining(4294967.296 - 3600, 47 * 3600, 600) - (46 * 3600 - 600)) < 0.01)
+check("finished cooldown is zero", ns.Cooldowns.Remaining(100, 50, 600) == 0)
+
+-- ---------------------------------------------------------------------------
+-- Profession cooldowns
+-- ---------------------------------------------------------------------------
+local known, cooling, shaker = {}, {}, { bags = 0, bank = 0, left = 0 }
+function IsPlayerSpell(id) return known[id] == true end
+C_Spell.GetSpellName = function(id) return "spell " .. id end
+C_Spell.GetSpellCooldown = function(id)
+  local left = cooling[id]
+  if left == SECRET then return { startTime = SECRET, duration = SECRET } end
+  if left == "nil" then return nil end
+  if not left or left <= 0 then return { startTime = 0, duration = 0 } end
+  if left < 60 then return { startTime = now, duration = left } end
+  return { startTime = now - 100, duration = left + 100 }
+end
+C_Item.GetItemCount = function(_, bank) return shaker.bags + (bank and shaker.bank or 0) end
+C_Item.GetItemNameByID = function() return "소금 정제기" end
+C_Container.GetItemCooldown = function()
+  if shaker.left <= 0 then return 0, 0, 1 end
+  return now - 100, shaker.left + 100, 1
+end
+local HOUR = 3600
+local Cooldowns = ns.Cooldowns
+me.cooldowns = nil
+
+-- reading
+Cooldowns.Update(me, true)
+check("nothing tracked without recipes", #Cooldowns.List(me) == 0)
+cooling[17187], cooling[17560] = 39 * HOUR, 39 * HOUR
+Cooldowns.Update(me, true)
+check("shared cooldown of an unknown transmute is ignored", #Cooldowns.List(me) == 0)
+known[25146], known[11479] = true, true
+Cooldowns.Update(me, true)
+check("short transmutes alone are not tracked", #Cooldowns.List(me) == 0)
+known[17187], known[17560] = true, true
+check("update reports a change", Cooldowns.Update(me, true) == true)
+check("update reports no change", Cooldowns.Update(me, true) == false)
+local list = Cooldowns.List(me)
+check("transmutes are one entry named after the best one", #list == 1 and list[1].name == "spell 17187"
+  and list[1].left == 39 * HOUR)
+known[17187] = nil
+Cooldowns.Update(me, true)
+check("falls back to the transmute that is known", Cooldowns.List(me)[1].name == "spell 17560")
+known[17187] = true
+
+-- time passes while offline, down to ready
+now = now + 38 * HOUR
+check("time passes offline", Cooldowns.List(me)[1].left == 1 * HOUR)
+now = now + 2 * HOUR
+check("ready after the end", Cooldowns.List(me)[1].left == 0)
+
+-- unreadable or early values never replace good ones
+cooling[17187] = 10 * HOUR
+Cooldowns.Update(me, true)
+cooling[17187] = SECRET
+Cooldowns.Update(me, true)
+check("secret value keeps the saved one", Cooldowns.List(me)[1].left == 10 * HOUR)
+cooling[17187] = "nil"
+Cooldowns.Update(me, true)
+check("missing value keeps the saved one", Cooldowns.List(me)[1].left == 10 * HOUR)
+cooling[17187] = 0
+Cooldowns.Update(me, false)
+check("zero right after login is not trusted", Cooldowns.List(me)[1].left == 10 * HOUR)
+known[17187], known[17560] = nil, nil
+Cooldowns.Update(me, false)
+check("unknown recipe right after login is not trusted", #Cooldowns.List(me) == 1)
+known[17187] = true
+Cooldowns.Update(me, true)
+check("zero later means ready", Cooldowns.List(me)[1].left == 0)
+cooling[17187] = 1.5
+Cooldowns.Update(me, true)
+check("global cooldown is not a profession cooldown", Cooldowns.List(me)[1].left == 0)
+known[17187] = nil
+Cooldowns.Update(me, true)
+check("dropped profession is removed", #Cooldowns.List(me) == 0)
+
+-- "cannot tell" is not "does not know"
+known[17187], cooling[17187] = true, 20 * HOUR
+Cooldowns.Update(me, true)
+local readKnown = IsPlayerSpell
+function IsPlayerSpell() return SECRET end
+Cooldowns.Update(me, true)
+check("secret recipe check keeps the entry", #Cooldowns.List(me) == 1)
+function IsPlayerSpell() error("boom") end
+Cooldowns.Update(me, true)
+check("failing recipe check keeps the entry", #Cooldowns.List(me) == 1)
+IsPlayerSpell = readKnown
+known[17187] = nil
+Cooldowns.Update(me, true)
+
+-- salt shaker
+shaker.bank, shaker.left = 1, 71 * HOUR
+Cooldowns.Update(me, true)
+check("shaker in the bank", #Cooldowns.List(me) == 1 and Cooldowns.List(me)[1].name == "소금 정제기"
+  and Cooldowns.List(me)[1].left == 71 * HOUR)
+shaker.left = 0
+Cooldowns.Update(me, true)
+check("no cooldown reported for a banked shaker is not believed", Cooldowns.List(me)[1].left == 71 * HOUR)
+local readCount = C_Item.GetItemCount
+shaker.bank = 0
+C_Item.GetItemCount = function() return SECRET end
+now = now + 72 * HOUR
+Cooldowns.Update(me, true)
+check("secret item count keeps the entry", #Cooldowns.List(me) == 1)
+C_Item.GetItemCount = readCount
+now = now - 72 * HOUR
+Cooldowns.Update(me, true)
+check("shaker gone but still cooling down", Cooldowns.List(me)[1].left == 71 * HOUR)
+now = now + 72 * HOUR
+Cooldowns.Update(me, true)
+check("shaker gone and cooled down", #Cooldowns.List(me) == 0)
+
+-- time left in the list: two units, like the details
+check("days and hours", ns.UI.CooldownText(38 * HOUR + 59 * 60) == "1일 14시간")
+check("hours only from two hours", ns.UI.CooldownText(5 * HOUR + 20 * 60) == "5시간"
+  and ns.UI.CooldownText(2 * HOUR) == "2시간")
+check("minutes below two hours", ns.UI.CooldownText(2 * HOUR - 1) == "1시간 59분")
+check("minutes below an hour", ns.UI.CooldownText(59 * 60 + 59) == "59분")
+check("under a minute", ns.UI.CooldownText(5) == "1분 이하" and ns.UI.CooldownText(60) == "1분")
+
+-- list: no column while nobody has a cooldown
+player.level = 20
+Fire("PLAYER_MONEY")
+if MiniSaveRestPopup:IsShown() then MiniSaveRestPopup:Hide() end
+ns.UI.TogglePopup()
+local plainWidth = MiniSaveRestPopup:GetWidth()
+local row = RowFor("추적자 의문")
+local goldX = row.gold._point[4]
+check("no icons without cooldowns", not (row.cds[1] and row.cds[1].icon:IsShown()))
+
+-- two professions: one cooling down, one ready
+known[17187], known[18560] = true, true
+cooling[17187], cooling[18560] = 47 * HOUR, 0
+Cooldowns.Update(me, true)
+ns.UI.RefreshPopup()
+row = RowFor("추적자 의문")
+check("icons shown", row.cds[1].icon:IsShown() and row.cds[2].icon:IsShown())
+check("cooling down: grey icon and time", row.cds[1].text._text == "1일 23시간" and row.cds[1].icon._grey == true)
+check("ready: plain icon without text", row.cds[2].text._text == "" and row.cds[2].icon._grey == false)
+local wide = MiniSaveRestPopup:GetWidth() - plainWidth
+check("window grows by the column", wide > 0 and wide <= 190)
+check("gold moves by the same amount", row.gold._point[4] - goldX == wide)
+local otherIcon = RowFor("용사").cds[1]
+check("other rows have no icons", not (otherIcon and otherIcon.icon:IsShown()))
+
+-- details
+row._scripts.OnEnter(row)
+local tip = table.concat(GameTooltip._lines, "\n")
+check("tooltip: time and date", tip:find("spell 17187=1일 23시간 (" .. date("%m/%d %H:%M", now + 47 * HOUR) .. ")", 1, true) ~= nil)
+check("tooltip: ready", tip:find("spell 18560=사용 가능", 1, true) ~= nil)
+local savedEnd = me.cooldowns.transmute.ends
+me.cooldowns.transmute.ends = now + 30
+row._scripts.OnEnter(row)
+check("tooltip: under a minute", table.concat(GameTooltip._lines, "\n"):find("spell 17187=1분 이하", 1, true) ~= nil)
+me.cooldowns.transmute.ends = savedEnd
+MiniSaveRestPopup:Hide()
+
+-- preview has the column too
+ns.db.hoverBar = true
+bar._scripts.OnEnter(bar)
+check("preview shows the icons", ns.UI.mode == "peek" and RowFor("추적자 의문").cds[1].icon:IsShown())
+bar._scripts.OnLeave(bar)
+ns.db.hoverBar = false
+
+-- a hidden character's cooldown only counts while the hidden list is open
+me.hidden = true
+ns.UI.TogglePopup()
+check("collapsed hidden character adds no column", MiniSaveRestPopup:GetWidth() == plainWidth)
+ns.UI.hiddenExpanded = true
+ns.UI.RefreshPopup()
+check("expanded hidden character adds the column", MiniSaveRestPopup:GetWidth() == plainWidth + wide)
+me.hidden = nil
+ns.UI.TogglePopup()
+
+-- when the game is read: after a loading screen has settled, after casts and after combat
+local timers = {}
+C_Timer.After = function(delay, fn) timers[#timers + 1] = { delay = delay, fn = fn } end
+local function RunTimers()
+  local due = timers
+  timers = {}
+  for _, t in ipairs(due) do t.fn() end
+end
+Fire("PLAYER_ENTERING_WORLD")
+RunTimers()
+cooling[18560] = 95 * HOUR
+Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 18560)
+Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 18560)
+check("casts in a row are read once", #timers == 1)
+RunTimers()
+check("crafting updates the cooldown", Cooldowns.List(me)[2].left == 95 * HOUR)
+Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-3", 18560)
+check("a later cast is read again", #timers == 1)
+Fire("PLAYER_LEAVING_WORLD")
+cooling[18560] = 0
+RunTimers()
+check("nothing is read while leaving the world", Cooldowns.List(me)[2].left == 95 * HOUR)
+
+-- a teleport: the read scheduled by the cast fires right after the loading screen
+Fire("PLAYER_ENTERING_WORLD")
+RunTimers()
+cooling[18560] = 95 * HOUR
+Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-4", 18560)
+RunTimers()
+Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "teleport", 3567)
+Fire("PLAYER_LEAVING_WORLD")
+known[17187] = nil
+Fire("PLAYER_ENTERING_WORLD")
+check("a loading screen never removes a cooldown", #Cooldowns.List(me) == 2)
+for i = #timers, 1, -1 do
+  if timers[i].delay < 1 then table.remove(timers, i).fn() end
+end
+check("nor does a read right after it", #Cooldowns.List(me) == 2)
+RunTimers()
+check("once settled, a dropped recipe is removed", #Cooldowns.List(me) == 1)
+
+-- combat can hide the values: read again when it ends
+Fire("PLAYER_REGEN_ENABLED")
+check("read again after combat", #timers == 1)
+RunTimers()
 
 -- tooltips do not error
 bar._scripts.OnEnter(bar)

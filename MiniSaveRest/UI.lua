@@ -52,8 +52,18 @@ local COL = {
 }
 -- The mouse-over preview has no "full in" column and no hide buttons: gold moves left.
 local PEEK_GOLD_X = COL.full[1]
+-- Profession cooldowns sit left of the gold, as wide as the character with the most of them
+-- needs. Without any the column does not exist. Everything right of it moves by its width.
+local CD_SLOT_WIDTH = 88 -- icon and the longest time, e.g. "1d 23h"
+local CD_ICON_SIZE = 14
+local CD_MIN_WIDTH = 70 -- room for the column title
+local cdWidth = 0
 local CONTENT_WIDTH = { full = COL.button[1] + COL.button[2] + 2, peek = PEEK_GOLD_X + COL.gold[2] + 4 }
 local SIDE = 38 -- left inset + scrollbar space
+
+local function ContentWidth() return CONTENT_WIDTH[UI.mode] + cdWidth end
+local function CooldownX() return UI.mode == "peek" and PEEK_GOLD_X or COL.gold[1] end
+local function GoldX() return CooldownX() + cdWidth end
 
 local bar, popup, content, toggle, minimapButton
 local rows, headers, titles = {}, {}, {}
@@ -100,12 +110,27 @@ local function Duration(seconds)
   return string.format(L.minute, m)
 end
 
+-- Cooldown time left in the list: "1d 14h", "5h", "1h 20m", "40m", "under 1m". Minutes only
+-- below two hours.
+function UI.CooldownText(seconds)
+  if seconds < 60 then return L.underMinute end
+  if seconds >= 2 * 3600 and seconds < 86400 then
+    return string.format(L.hourOnly, math.floor(seconds / 3600))
+  end
+  return Duration(seconds)
+end
+
+-- "2d 5h (12/01 14:30)": time left and the moment it ends
+local function TimeLeftText(seconds)
+  return string.format("%s (%s)", Duration(seconds), date("%m/%d %H:%M", time() + seconds))
+end
+
 -- "2d 5h (12/01 14:30)", "Max", or "-" when rested XP is not growing.
 local function FullText(v)
   if v.isMax or v.noData then return "" end
   if v.isFull or v.timeToFull == 0 then return MAX_TEXT end
   if not v.timeToFull then return "-" end
-  return string.format("%s (%s)", Duration(v.timeToFull), date("%m/%d %H:%M", time() + v.timeToFull))
+  return TimeLeftText(v.timeToFull)
 end
 
 local function SetFontSize(fs, size)
@@ -251,6 +276,14 @@ local function ShowCharTooltip(owner, c, anchor)
     end
   end
   Line(L.wellRested, RankText(c))
+  for _, cd in ipairs(ns.Cooldowns.List(c)) do
+    if cd.left > 0 then
+      Line(cd.name, cd.left < 60 and L.underMinute or TimeLeftText(cd.left))
+    else
+      GameTooltip:AddDoubleLine(cd.name, L.cdReady, label[1], label[2], label[3],
+        COLOR_FULL[1], COLOR_FULL[2], COLOR_FULL[3])
+    end
+  end
   if not v.isPlayer and c.lastSeen then
     Line(L.lastSeen, string.format(L.ago, Duration(time() - c.lastSeen)))
     if not v.isMax then GameTooltip:AddLine(L.estimated, 0.6, 0.6, 0.6, true) end
@@ -565,6 +598,8 @@ local function CreateRow()
   row.full = ColumnText(row, "full", "LEFT")
   row.gold = ColumnText(row, "gold", "RIGHT")
 
+  row.cds = {} -- cooldown icons, created when first needed
+
   row.gauge = NewGauge(row)
   row.gauge:SetPoint("LEFT", row, "LEFT", COL.gauge[1], 0)
   row.gauge:SetSize(COL.gauge[2], 10)
@@ -592,18 +627,49 @@ local function CreateRow()
   return row
 end
 
+-- Cooling down: grey icon and the time left. Ready: just the icon in colour.
+local function FillCooldowns(row, list)
+  for i, cd in ipairs(list) do
+    local slot = row.cds[i]
+    if not slot then
+      slot = { icon = row:CreateTexture(nil, "ARTWORK"), text = NewText(row, "OVERLAY", "GameFontHighlightSmall", "LEFT") }
+      slot.icon:SetSize(CD_ICON_SIZE, CD_ICON_SIZE)
+      slot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+      slot.text:SetPoint("LEFT", slot.icon, "RIGHT", 3, 0)
+      slot.text:SetWidth(CD_SLOT_WIDTH - CD_ICON_SIZE - 5)
+      row.cds[i] = slot
+    end
+    local waiting = cd.left > 0
+    slot.icon:ClearAllPoints()
+    slot.icon:SetPoint("LEFT", row, "LEFT", CooldownX() + (i - 1) * CD_SLOT_WIDTH, 0)
+    slot.icon:SetTexture(cd.icon)
+    slot.icon:SetDesaturated(waiting)
+    slot.icon:SetAlpha(waiting and 0.6 or 1)
+    slot.text:SetText(waiting and UI.CooldownText(cd.left) or "")
+    slot.icon:Show()
+    slot.text:Show()
+  end
+  for i = #list + 1, #row.cds do
+    row.cds[i].icon:Hide()
+    row.cds[i].text:Hide()
+  end
+end
+
 local function FillRow(row, c, isHidden)
   local v = Core.GetView(c)
   local peek = UI.mode == "peek"
   row.char = c
   row.isHidden = isHidden
-  row:SetWidth(CONTENT_WIDTH[UI.mode])
+  row:SetWidth(ContentWidth())
   row:EnableMouse(not peek) -- the preview never takes the mouse
   row.current:SetShown(v.isPlayer)
   row.button:SetShown(not peek)
   row.full:SetShown(not peek)
   row.gold:ClearAllPoints()
-  row.gold:SetPoint("LEFT", row, "LEFT", peek and PEEK_GOLD_X or COL.gold[1], 0)
+  row.gold:SetPoint("LEFT", row, "LEFT", GoldX(), 0)
+  row.button:ClearAllPoints()
+  row.button:SetPoint("LEFT", row, "LEFT", COL.button[1] + cdWidth - 2, 0)
+  FillCooldowns(row, ns.Cooldowns.List(c))
 
   row.name:SetText(c.name or "?")
   row.name:SetTextColor(ClassColor(c.class))
@@ -679,9 +745,33 @@ local function CreateToggle()
   return t
 end
 
+-- Sets the width of the cooldown column for the listed characters and of everything around it.
+local function LayoutColumns(...)
+  local most = 0
+  for _, groups in ipairs({ ... }) do
+    for _, group in ipairs(groups) do
+      for _, c in ipairs(group.chars) do most = math.max(most, #ns.Cooldowns.List(c)) end
+    end
+  end
+  cdWidth = most > 0 and math.max(CD_MIN_WIDTH, most * CD_SLOT_WIDTH + 4) or 0
+
+  popup:SetWidth(ContentWidth() + SIDE)
+  content:SetWidth(ContentWidth())
+  toggle:SetWidth(ContentWidth())
+  titles.cd:SetShown(most > 0)
+  titles.cd:SetWidth(math.max(1, cdWidth - 4))
+  titles.cd:ClearAllPoints()
+  titles.cd:SetPoint("TOPLEFT", popup, "TOPLEFT", 8 + CooldownX(), -32)
+  titles.gold:ClearAllPoints()
+  titles.gold:SetPoint("TOPLEFT", popup, "TOPLEFT", 8 + GoldX(), -32)
+end
+
 function UI.RefreshPopup()
   if not popup or not popup:IsShown() then return end
   local peek = UI.mode == "peek"
+  local visible = Core.SortedRealms(false)
+  local hidden = not peek and UI.hiddenExpanded and Core.SortedRealms(true) or {}
+  LayoutColumns(visible, hidden)
   for _, r in ipairs(rows) do r:Hide() end
   for _, h in ipairs(headers) do h:Hide() end
 
@@ -690,7 +780,7 @@ function UI.RefreshPopup()
     hi = hi + 1
     local h = headers[hi] or CreateHeader()
     headers[hi] = h
-    h:SetWidth(CONTENT_WIDTH[UI.mode])
+    h:SetWidth(ContentWidth())
     h:ClearAllPoints()
     h:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
     h.text:SetText(text)
@@ -714,7 +804,7 @@ function UI.RefreshPopup()
     end
   end
 
-  AddGroups(Core.SortedRealms(false), false)
+  AddGroups(visible, false)
 
   -- the preview leaves hidden characters out entirely
   local hiddenCount = peek and 0 or Core.CountHidden()
@@ -727,7 +817,7 @@ function UI.RefreshPopup()
     toggle.text:SetText(string.format("%s (%d)", L.hiddenChars, hiddenCount))
     toggle:Show()
     y = y + HEADER_HEIGHT
-    if UI.hiddenExpanded then AddGroups(Core.SortedRealms(true), true) end
+    AddGroups(hidden, true)
   else
     toggle:Hide()
   end
@@ -794,11 +884,9 @@ local function PlacePopup()
   end
 end
 
--- Width, background and controls for the current mode.
+-- Background and controls for the current mode. Widths are set by RefreshPopup.
 local function ApplyMode()
   local peek = UI.mode == "peek"
-  popup:SetWidth(CONTENT_WIDTH[UI.mode] + SIDE)
-  content:SetWidth(CONTENT_WIDTH[UI.mode])
   popup:EnableMouse(not peek)
   -- the preview must never take the mouse, or it would flicker under the cursor
   local scroll = popup.scroll
@@ -817,8 +905,6 @@ local function ApplyMode()
   popup.close:SetShown(not peek)
   popup.gear:SetShown(not peek)
   titles.full:SetShown(not peek)
-  titles.gold:ClearAllPoints()
-  titles.gold:SetPoint("TOPLEFT", popup, "TOPLEFT", 8 + (peek and PEEK_GOLD_X or COL.gold[1]), -32)
   UI.ApplyAlpha()
 end
 
@@ -834,7 +920,7 @@ function UI.ApplyPopupMode()
 end
 
 local function ColumnTitle(parent, key, text, justify)
-  local col = COL[key]
+  local col = COL[key] or { 0, 1 } -- the cooldown title is placed by LayoutColumns
   local fs = NewText(parent, "OVERLAY", "GameFontDisableSmall", justify)
   fs:SetPoint("TOPLEFT", parent, "TOPLEFT", 8 + col[1], -32)
   fs:SetWidth(col[2])
@@ -904,6 +990,7 @@ local function CreatePopup()
   ColumnTitle(popup, "gauge", L.colXP, "CENTER")
   ColumnTitle(popup, "rest", L.colRest, "RIGHT")
   ColumnTitle(popup, "full", L.colFull, "LEFT")
+  ColumnTitle(popup, "cd", L.colCooldowns, "LEFT")
   ColumnTitle(popup, "gold", L.colGold, "RIGHT")
 
   local scroll = CreateFrame("ScrollFrame", "MiniSaveRestPopupScroll", popup, "UIPanelScrollFrameTemplate")

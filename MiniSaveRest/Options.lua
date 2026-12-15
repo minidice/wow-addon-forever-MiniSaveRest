@@ -274,6 +274,8 @@ SlashCmdList.MINISAVEREST = function(msg)
     ns.UI.TogglePopup(nil)
   elseif msg == "legacy" then
     ns.Core.DumpLegacyTree()
+  elseif msg == "cd" then
+    ns.Cooldowns.Probe()
   else
     Options.Open()
   end
